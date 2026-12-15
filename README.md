@@ -159,7 +159,7 @@ uvx --python 3.12 --from 'homr[cpu]' homr <图片路径>
 
 如果 KeyFall 帮到了你，可以扫码赞赏。
 
-<img src="docs/sponsor.jpg" alt="赞赏码" width="720">
+<img src="docs/sponsor.jpg" alt="赞赏码" width="540">
 
 ## 许可
 
