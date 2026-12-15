@@ -157,7 +157,7 @@ uvx --python 3.12 --from 'homr[cpu]' homr <图片路径>
 
 ## 支持开发
 
-如果 KeyFall 帮到了你，可以扫码赞赏，金额随意，全凭心意。
+如果 KeyFall 帮到了你，可以扫码赞赏。
 
 ## 许可
 
