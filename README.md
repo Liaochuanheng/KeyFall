@@ -159,6 +159,8 @@ uvx --python 3.12 --from 'homr[cpu]' homr <图片路径>
 
 如果 KeyFall 帮到了你，可以扫码赞赏。
 
+<img src="docs/sponsor.jpg" alt="赞赏码" width="720">
+
 ## 许可
 
 本项目以 [Apache-2.0](LICENSE) 授权。
