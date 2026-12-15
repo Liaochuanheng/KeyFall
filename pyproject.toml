@@ -1,0 +1,51 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "keyfall"
+version = "0.1.0"
+description = "Turn sheet music images into Synthesia-style falling-note videos."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+keywords = ["piano", "sheet-music", "omr", "synthesia", "midi", "musicxml"]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Environment :: Win32 (MS Windows)",
+    "Intended Audience :: End Users/Desktop",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Multimedia :: Sound/Audio :: MIDI",
+]
+dependencies = [
+    "mido>=1.3",
+    "music21>=9.1",
+    "numpy>=1.26",
+    "pillow>=10.0",
+]
+
+[project.optional-dependencies]
+gui = ["PySide6>=6.8"]
+dev = ["pytest>=8", "ruff>=0.6"]
+packaging = ["pyinstaller>=6"]
+
+[project.scripts]
+keyfall = "keyfall.app:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/keyfall"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

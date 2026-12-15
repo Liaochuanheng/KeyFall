@@ -1,0 +1,37 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+
+# Tooling
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Application data
+*.keyfall
+/out/
+/samples/out/
+
+# Models are downloaded on first run, never committed
+/models/
+*.onnx
+*.pt
+*.safetensors
+
+# Soundfonts are downloaded on first run, never committed
+/assets/soundfonts/
+
+# uv is downloaded before packaging, never committed
+/assets/uv/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
