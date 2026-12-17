@@ -11,7 +11,7 @@
   <a href="README.en.md">English</a>
 </p>
 
-![KeyFall v1.0.0 演奏预览，蓝色和绿色音符分别落在左右手对应的琴键上](docs/studio.png)
+![KeyFall 节奏对齐界面，展示《Idol》的钢琴瀑布流、原曲音轨和分段校准设置](docs/studio.png)
 
 KeyFall 是一款开源的 Windows 钢琴视频制作工具。你可以从几页五线谱图片开始，在钢琴卷帘里修正音符，配上自己的演奏录音，再导出 MP4。已有 MIDI 或 MusicXML 的话，可以跳过识谱，直接开始编辑。
 

@@ -11,7 +11,7 @@
   <a href="README.md">简体中文</a>
 </p>
 
-![KeyFall v1.0.0 preview showing left and right hand notes falling onto an 88-key piano](docs/studio.png)
+![KeyFall’s alignment view showing falling notes for Idol, the reference audio track and timing anchors](docs/studio.png)
 
 KeyFall is an open-source piano video editor for Windows. Start with photos of sheet music, correct the notes in the piano roll, align them to a recording, and export an MP4. If you already have MIDI or MusicXML, you can go straight to editing.
 
