@@ -14,3 +14,7 @@
 Windows 便携版需完整解压，识谱首次运行会联网准备 homr 环境和模型。原曲解码和 MP4 导出要求用户安装 FFmpeg。源代码构建说明见 [README](README.md)。
 
 自动识谱和原曲匹配需要试听和复核。不同录音版本、移调、重复段落与多声部复杂谱面都可能降低匹配质量。工程按相对路径引用素材，迁移时请一并保留。
+
+## UI 设计致谢
+
+KeyFall 的部分 UI 设计借鉴了 [YunX-Desktop](https://github.com/tidain/YunX-Desktop) 的侧栏导航和深色界面。感谢原作者的分享。由于我暂时未能联系上原作者，如果您是 YunX-Desktop 的作者，欢迎通过 [KeyFall Issues](https://github.com/Liaochuanheng/KeyFall/issues) 联系我。
