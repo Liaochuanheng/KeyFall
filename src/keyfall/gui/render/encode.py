@@ -5,18 +5,21 @@
 
 from __future__ import annotations
 
-import shutil
+import math
 import subprocess
 import sys
 import tempfile
+import uuid
 from collections.abc import Callable
 from pathlib import Path
 
 from PySide6.QtGui import QImage, QPainter
 
+from keyfall.audio.reference import Soundtrack, ffmpeg
 from keyfall.audio.sampler import Sampler
-from keyfall.audio.synth import render_score
+from keyfall.audio.synth import render_audio
 from keyfall.audio.wav import write_wav
+from keyfall.gui.render.scene import Appearance, VideoFrames
 from keyfall.gui.render.waterfall import DEFAULT_LOOKAHEAD, WaterfallRenderer
 from keyfall.model.score import Score
 from keyfall.playback.timeline import Timeline
@@ -37,7 +40,7 @@ class ExportCancelled(ExportError):
 def _command(output: Path, audio: Path, size: tuple[int, int], fps: int) -> list[str]:
     width, height = size
     return [
-        "ffmpeg",
+        ffmpeg(),
         "-y",
         "-loglevel",
         "error",
@@ -55,6 +58,8 @@ def _command(output: Path, audio: Path, size: tuple[int, int], fps: int) -> list
         str(audio),
         "-c:v",
         "libx264",
+        "-preset",
+        "veryfast",
         "-crf",
         "18",
         "-pix_fmt",
@@ -72,9 +77,12 @@ def _command(output: Path, audio: Path, size: tuple[int, int], fps: int) -> list
 def export_video(
     score: Score,
     path: Path,
-    sampler: Sampler,
+    sampler: Sampler | None,
     *,
     speed: float = 1.0,
+    style: Appearance | None = None,
+    track: Soundtrack | None = None,
+    lead: float = 0.0,
     fps: int = DEFAULT_FPS,
     size: tuple[int, int] = DEFAULT_SIZE,
     lookahead: float = DEFAULT_LOOKAHEAD,
@@ -85,17 +93,34 @@ def export_video(
 
     画面和琴声按同一个时间轴生成，所以慢放时画面变慢、琴声不变调。
     """
-    if shutil.which("ffmpeg") is None:
-        raise ExportError("没有找到 ffmpeg，请先安装并加入 PATH")
+    try:
+        ffmpeg()
+    except RuntimeError as exc:
+        raise ExportError(str(exc)) from exc
+    track = track or Soundtrack()
+    for media in [track.path, style.media if style else ""]:
+        if media and Path(media).resolve() == Path(path).resolve():
+            raise ExportError("请另选输出文件，避免覆盖原曲或背景。")
+    if fps <= 0 or min(size) < 2 or any(i % 2 for i in size) or lead < 0:
+        raise ExportError("视频尺寸应为正偶数，帧率应为正数，前奏不能为负。")
 
     width, height = size
     timeline = Timeline(score, speed)
-    audio = render_score(score, timeline, sampler, AUDIO_RATE)
-    renderer = WaterfallRenderer(score, timeline, lookahead=lookahead)
-    total = max(int(round(len(audio) / AUDIO_RATE * fps)), 1)
+    try:
+        audio = render_audio(score, timeline, sampler, AUDIO_RATE, track, cancelled=cancelled)
+    except InterruptedError as exc:
+        raise ExportCancelled("导出已取消") from exc
+    if lead:
+        import numpy as np
+
+        pad = round(lead * AUDIO_RATE)
+        audio = np.pad(audio, ((pad, 0), (0, 0)))
+        lead = pad / AUDIO_RATE
+    renderer = WaterfallRenderer(score, timeline, lookahead=lookahead, style=style)
+    total = max(math.ceil(len(audio) * fps / AUDIO_RATE), 1)
 
     path = Path(path)
-    partial = path.with_name(f"{path.stem}.part.mp4")
+    partial = path.with_name(f".{uuid.uuid4().hex}.part.mp4")
     with tempfile.TemporaryDirectory() as folder:
         wav_path = Path(folder) / "audio.wav"
         log_path = Path(folder) / "ffmpeg.log"
@@ -103,29 +128,43 @@ def export_video(
         with open(log_path, "wb") as log:
             process = _spawn(_command(partial, wav_path, size, fps), log)
             image = QImage(width, height, QImage.Format.Format_RGB32)
+            movie = None
             try:
+                if style and style.video:
+                    from keyfall.gui.render.waterfall import KEYBOARD_RATIO
+
+                    movie = VideoFrames(
+                        style.media, width, height - round(height * KEYBOARD_RATIO), fps
+                    )
                 for frame in range(total):
                     if cancelled is not None and cancelled():
                         raise ExportCancelled("导出已取消")
-                    painter = QPainter(image)
-                    renderer.render(painter, width, height, frame / fps)
-                    painter.end()
-                    process.stdin.write(bytes(image.constBits()))
+                    if movie:
+                        renderer.video_frame = movie.read()
+                    with QPainter(image) as painter:
+                        renderer.render(painter, width, height, frame / fps - lead)
+                    process.stdin.write(image.constBits())
                     if progress is not None:
                         progress(frame + 1, total)
+                process.stdin.close()
+                code = process.wait()
             except BaseException:
                 process.kill()
                 process.wait()
                 partial.unlink(missing_ok=True)
                 raise
-            process.stdin.close()
-            code = process.wait()
+            finally:
+                if movie:
+                    movie.close()
         if code != 0:
             partial.unlink(missing_ok=True)
             detail = log_path.read_text(encoding="utf-8", errors="replace").strip()
             raise ExportError(f"ffmpeg 编码失败：{detail or f'退出码 {code}'}")
 
-    partial.replace(path)
+    try:
+        partial.replace(path)
+    finally:
+        partial.unlink(missing_ok=True)
     return path
 
 

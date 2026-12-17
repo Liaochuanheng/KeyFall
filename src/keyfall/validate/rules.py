@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections import defaultdict
 from dataclasses import dataclass
 
-from keyfall.model.score import Hand, Note, Score
+from keyfall.model.score import Hand, Note, NoteSource, Score
 
 MIN_PITCH = 21
 MAX_PITCH = 108
@@ -31,6 +31,19 @@ class Issue:
 def validate(score: Score) -> list[Issue]:
     """跑全部规则，按出现位置排序。"""
     issues = [
+        *[
+            Issue(
+                "repair",
+                "warning",
+                f"第 {m.number} 小节超拍，已按拍号校正，请核对连音",
+                m.start,
+                tuple(n for n in score.notes if m.start <= n.start < m.end and n.pitch is not None)[
+                    :1
+                ],
+            )
+            for m in score.measures()
+            if m.start in score.repairs
+        ],
         *check_range(score),
         *check_clashes(score),
         *check_rhythm(score),
@@ -87,7 +100,18 @@ def check_rhythm(score: Score) -> list[Issue]:
     grid = max(score.divisions // GRID_DIVISOR, 1)
     issues = []
     for note in score.notes:
-        if note.start % grid == 0 and note.duration % grid == 0:
+        if note.is_rest or (note.start % grid == 0 and note.duration % grid == 0):
+            continue
+        # Exact note groups in imported parts may use triplets, quintuplets
+        # and smaller regular values. Avoid one warning for every group member.
+        if note.source is NoteSource.OMR and any(
+            all(
+                abs(tick - round(tick * divisor / score.divisions) * score.divisions / divisor)
+                < 0.51
+                for tick in (note.start, note.end)
+            )
+            for divisor in (3, 5, 6, 7, 8, 10, 12, 14, 16, 24)
+        ):
             continue
         issues.append(
             Issue(
@@ -144,7 +168,7 @@ def _first_gap(notes: list[Note], start: int, end: int) -> int | None:
 
 def _gap_length(notes: list[Note], gap: int, end: int) -> int:
     following = [note.start for note in notes if note.start > gap]
-    return (min(following) if following else end) - gap
+    return min([end, *following]) - gap
 
 
 def _beats(ticks: int, score: Score) -> str:

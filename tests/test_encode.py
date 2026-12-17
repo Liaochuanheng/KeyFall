@@ -72,7 +72,7 @@ def score() -> Score:
 @pytest.fixture
 def fake_ffmpeg(monkeypatch):
     FakePopen.created.clear()
-    monkeypatch.setattr(encode.shutil, "which", lambda name: "ffmpeg")
+    monkeypatch.setattr(shutil, "which", lambda name: "ffmpeg")
     monkeypatch.setattr(encode.subprocess, "Popen", FakePopen)
     return FakePopen
 
@@ -102,7 +102,7 @@ def test_export_writes_every_frame_and_muxes_audio(tmp_path, score, fake_ffmpeg)
 
 
 def test_missing_ffmpeg_is_reported(tmp_path, score, monkeypatch):
-    monkeypatch.setattr(encode.shutil, "which", lambda name: None)
+    monkeypatch.setattr(shutil, "which", lambda name: None)
     with pytest.raises(ExportError, match="ffmpeg"):
         export_video(score, tmp_path / "out.mp4", StubSampler(), fps=FPS, size=SIZE)
 
@@ -115,7 +115,7 @@ def test_cancelling_kills_ffmpeg_and_leaves_no_file(tmp_path, score, fake_ffmpeg
             StubSampler(),
             fps=FPS,
             size=SIZE,
-            cancelled=lambda: True,
+            cancelled=lambda: bool(fake_ffmpeg.created),
         )
     assert fake_ffmpeg.created[-1].killed
     assert list(tmp_path.iterdir()) == []

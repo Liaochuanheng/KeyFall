@@ -4,48 +4,19 @@
 
 Turn sheet music images into Synthesia-style falling-note videos.
 
-> **Status: early development (Pre-Alpha).** The score data model, bidirectional MIDI / MusicXML
-> import/export, the piano roll editor, the playback engine (tempo, A-B loop, piano synthesis)
-> with its transport bar, the falling-note renderer with MP4 export (video muxed with audio),
-> sheet image recognition with source-image linking, and music-theory validation with a
-> local-model re-check exist. The re-check has been run against a real local model
-> (Ollama + qwen3.8:27b), and the app packages into a Windows one-folder exe with PyInstaller.
-> See the roadmap below.
+**v1.0.0 · Windows desktop**　 [中文](README.md) | English
 
-[中文](README.md) | English
+![KeyFall performance preview](docs/studio.png)
 
-## What it is
+## Quick start
 
-KeyFall imports a photo or scan of piano sheet music (grand staff, both hands, multiple voices),
-recognises it into an editable score, and renders a falling-note video where notes drop onto a
-piano keyboard at the bottom of the frame. You can preview in real time (tempo changes, A-B loop)
-or export an MP4.
+1. Extract the entire portable folder and run `keyfall.exe`. Put FFmpeg with libx264 and AAC on PATH for reference audio and MP4 export.
+2. Use Ctrl+O to open MIDI, MusicXML, MXL, KeyFall projects or one or more JPG / PNG pages. Filenames determine page order using natural numeric sorting.
+3. Review the piano roll and check quarter-note BPM. Choose a recording to align automatically, or use the built-in piano.
+4. Customize hand colors, key lights, note travel time and a still or looping background. F11 opens full screen.
+5. Save a project with Ctrl+S. Export MIDI, MusicXML or 720p to 4K MP4 at 30 or 60 fps.
 
-Recognition always makes mistakes, so manual editing is not an afterthought — it is the core.
-Recognised notes land directly in a piano roll where you can drag to fix pitch, duration and hand.
-
-## Planned features
-
-- Import images of piano sheet music (grand staff, both hands, multiple voices)
-- Dedicated OMR engine for the first pass, a vision LLM to re-check suspicious regions,
-  manual editing as the safety net
-- Piano roll editor: add/remove/move notes, undo/redo, bulk hand reassignment
-- Real-time preview with tempo control and A-B loop
-- Export 1920x1080 landscape falling-note video (MP4, video muxed with synthesised piano audio)
-- Import and export MIDI and MusicXML
-
-## Roadmap
-
-| Stage | Scope | Status |
-|---|---|---|
-| M0 | Repository skeleton, CI, licence, docs | Done |
-| M1 | Score data model + bidirectional MIDI / MusicXML | Done |
-| M2 | Piano roll editor | Done |
-| M3 | Playback engine: tempo, A-B loop, real-time preview, piano synthesis | Done |
-| M4 | Falling-note renderer + MP4 export (video muxed with audio) | Done |
-| M5 | OMR integration + source image highlighting | Done |
-| M6 | Music-theory validation + LLM re-check | Done |
-| M7 | Windows exe build, bilingual docs, sample scores | Done |
+Optical recognition is approximate. Check tuplets, changing meter, pickups, page breaks and repeats. Audio alignment works best with a piano recording of the same arrangement. See the [user guide](docs/en/usage.md).
 
 ## Architecture
 
@@ -75,7 +46,7 @@ Recognition runs in the background and can be cancelled at any time:
    installed first). The first run downloads Python 3.12, onnxruntime and the model weights,
    which takes a while;
 2. The recognised notes land in the piano roll, and each one is marked on the source image at its
-   approximate position (blue for the right hand, green for the left);
+   approximate position (blue for the left hand, green for the right by default);
 3. Selecting a note in the roll scrolls the image to it and draws a white ring around it; clicking
    a marker on the image selects that note in the roll;
 4. Fix anything homr got wrong by dragging in the roll, or import a corrected file with

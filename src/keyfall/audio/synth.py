@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from keyfall.audio.reference import Soundtrack
 from keyfall.audio.sampler import Sampler
 from keyfall.model.score import Score
 from keyfall.playback.timeline import Timeline
@@ -23,6 +24,7 @@ def render_score(
     start_tick: int = 0,
     end_tick: int | None = None,
     peak: float = DEFAULT_PEAK,
+    cancelled=None,
 ) -> np.ndarray:
     """渲染 ``[start_tick, end_tick)`` 这一段，返回 ``(采样数, 2)`` 的立体声。
 
@@ -35,6 +37,8 @@ def render_score(
     mix = np.zeros((length, 2))
 
     for note in score.notes:
+        if cancelled and cancelled():
+            raise InterruptedError
         if note.pitch is None or note.duration <= 0:
             continue
         if note.start >= last or note.end <= start_tick:
@@ -58,3 +62,33 @@ def _normalise(audio: np.ndarray, peak: float) -> np.ndarray:
     if highest <= 0.0 or peak <= 0.0:
         return audio
     return audio * (peak / highest)
+
+
+def render_audio(
+    score: Score,
+    timeline: Timeline,
+    sampler: Sampler | None,
+    sample_rate: int,
+    track: Soundtrack,
+    *,
+    start_tick=0,
+    end_tick=None,
+    cancelled=None,
+):
+    base = timeline.tick_to_seconds(start_tick)
+    end = timeline.tick_to_seconds(score.end_tick if end_tick is None else end_tick)
+    piano = None
+    if track.mode != "source":
+        if sampler is None:
+            raise ValueError("没有找到钢琴音色库")
+        piano = render_score(
+            score,
+            timeline,
+            sampler,
+            sample_rate,
+            start_tick=start_tick,
+            end_tick=end_tick,
+            cancelled=cancelled,
+        )
+    duration = len(piano) / sample_rate if piano is not None else end - base + 0.65
+    return track.render(base, duration, timeline.speed, sample_rate, piano)

@@ -16,9 +16,10 @@ import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from keyfall.io import load_musicxml
+from keyfall.model.score import Tempo
 from keyfall.omr.base import OmrCancelled, OmrError, Recognition
-from keyfall.omr.positions import attach_positions, read_positions
+from keyfall.omr.rhythm import read_score
+from keyfall.omr.tempo import read_tempo
 from keyfall.resources import assets_dir
 
 UVX_ARGUMENTS = ("--python", "3.12", "--from", "homr[cpu]", "homr")
@@ -36,6 +37,7 @@ class HomrEngine:
     name = "homr"
 
     def __init__(self, command: Sequence[str] | None = None) -> None:
+        self.first_page = True
         self._command = list(default_command() if command is None else command)
 
     def recognise(self, image: Path, *, cancelled: Callable[[], bool] | None = None) -> Recognition:
@@ -65,14 +67,23 @@ class HomrEngine:
             produced = work / f"{target.stem}.musicxml"
             if not produced.exists():
                 raise OmrError(f"homr 没有输出 MusicXML：{_tail(log)}")
-            score = load_musicxml(produced)
-            attach_positions(score, read_positions(produced))
+            score = read_score(produced, first_page=self.first_page)
+            if self.first_page and not score.tempos:
+                try:
+                    bpm = read_tempo(image)
+                except (OSError, ValueError):
+                    bpm = None
+                if bpm:
+                    score.tempos.append(Tempo(0, bpm))
         return Recognition(score=score, image=image)
 
 
 def _spawn(command: list[str], work: Path, log) -> subprocess.Popen:
     # 子进程在 Windows 上默认按本地编码写日志，中文会变成乱码，所以固定成 UTF-8
     environment = {**os.environ, "PYTHONIOENCODING": "utf-8"}
+    # uvx starts an isolated Python 3.12 even if the desktop process uses another ABI.
+    for key in ("PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV"):
+        environment.pop(key, None)
     options: dict = {"cwd": work, "stdout": log, "stderr": log, "env": environment}
     if sys.platform == "win32":
         options["creationflags"] = subprocess.CREATE_NO_WINDOW

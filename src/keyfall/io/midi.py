@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from collections import defaultdict, deque
 from pathlib import Path
 
 import mido
@@ -78,6 +79,8 @@ def _key_from_fifths(fifths: int) -> str | None:
 
 def _read_meta(msg: mido.MetaMessage, tick: int, score: Score) -> None:
     if msg.type == "set_tempo":
+        if msg.tempo <= 0:
+            raise ValueError("MIDI 速度必须大于零")
         score.tempos.append(Tempo(tick, 60_000_000 / msg.tempo))
     elif msg.type == "time_signature":
         score.time_signatures.append(TimeSignature(tick, msg.numerator, msg.denominator))
@@ -90,10 +93,12 @@ def _read_meta(msg: mido.MetaMessage, tick: int, score: Score) -> None:
 def load_midi(path: str | Path, *, split_pitch: int = 60) -> Score:
     """读入 MIDI。``split_pitch`` 是单轨文件划分左右手的音高分界（MIDI 音高）。"""
     mid = mido.MidiFile(str(path))
+    if mid.ticks_per_beat <= 0 or mid.type == 2:
+        raise ValueError("请转换成按拍计时的 0 型或 1 型 MIDI")
     score = Score(divisions=mid.ticks_per_beat)
 
     raw: list[tuple[int, int, int, int, int]] = []
-    pending: dict[tuple[int, int, int], tuple[int, int]] = {}
+    pending: dict[tuple[int, int, int], deque[tuple[int, int]]] = defaultdict(deque)
     last_tick = 0
 
     for index, track in enumerate(mid.tracks):
@@ -104,16 +109,18 @@ def load_midi(path: str | Path, *, split_pitch: int = 60) -> Score:
             if msg.is_meta:
                 _read_meta(msg, tick, score)
                 continue
+            if msg.type not in ("note_on", "note_off"):
+                continue
             key = (index, msg.channel, msg.note)
             if msg.type == "note_on" and msg.velocity > 0:
-                pending[key] = (tick, msg.velocity)
-            elif msg.type == "note_off" or (msg.type == "note_on" and msg.velocity == 0):
-                started = pending.pop(key, None)
-                if started is not None:
-                    raw.append((index, started[0], tick - started[0], msg.note, started[1]))
+                pending[key].append((tick, msg.velocity))
+            elif pending[key]:
+                started, velocity = pending[key].popleft()
+                raw.append((index, started, max(1, tick - started), msg.note, velocity))
 
-    for (index, _channel, pitch), (started, velocity) in pending.items():
-        raw.append((index, started, max(last_tick - started, 1), pitch, velocity))
+    for (index, _channel, pitch), events in pending.items():
+        for started, velocity in events:
+            raw.append((index, started, max(last_tick - started, 1), pitch, velocity))
 
     tracks_with_notes = sorted({entry[0] for entry in raw})
     hands: dict[int, Hand] = {}
@@ -128,6 +135,7 @@ def load_midi(path: str | Path, *, split_pitch: int = 60) -> Score:
         score.add(Note(pitch, start, duration, hand, velocity, NoteSource.MANUAL))
 
     score.sort()
+    score.tempos = list({mark.tick: mark for mark in score.tempos}.values())
     return score
 
 
@@ -146,7 +154,14 @@ def save_midi(score: Score, path: str | Path) -> None:
     meta = mido.MidiTrack()
     mid.tracks.append(meta)
     events: list[tuple[int, int, mido.Message]] = [
-        (0, _META_FIRST, mido.MetaMessage("track_name", name=score.title or "keyfall"))
+        (
+            0,
+            _META_FIRST,
+            mido.MetaMessage(
+                "track_name",
+                name=(score.title or "keyfall").encode("latin1", "replace").decode("latin1"),
+            ),
+        )
     ]
     for tempo in score.tempos:
         events.append(
@@ -176,7 +191,7 @@ def save_midi(score: Score, path: str | Path) -> None:
             )
     _write_track(meta, events)
 
-    for hand in (Hand.RIGHT, Hand.LEFT):
+    for channel, hand in enumerate((Hand.RIGHT, Hand.LEFT)):
         track = mido.MidiTrack()
         mid.tracks.append(track)
         note_events: list[tuple[int, int, mido.Message]] = []
@@ -187,11 +202,17 @@ def save_midi(score: Score, path: str | Path) -> None:
                 (
                     note.start,
                     _NOTE_ON,
-                    mido.Message("note_on", note=note.pitch, velocity=note.velocity),
+                    mido.Message(
+                        "note_on", channel=channel, note=note.pitch, velocity=note.velocity
+                    ),
                 )
             )
             note_events.append(
-                (note.end, _NOTE_OFF, mido.Message("note_off", note=note.pitch, velocity=0))
+                (
+                    note.end,
+                    _NOTE_OFF,
+                    mido.Message("note_off", channel=channel, note=note.pitch, velocity=0),
+                )
             )
         _write_track(track, note_events)
 

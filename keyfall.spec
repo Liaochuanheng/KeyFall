@@ -36,7 +36,10 @@ a = Analysis(
     binaries=[],
     datas=[
         (str(ASSETS / "icon.png"), "assets"),
+        *((str(path),"assets") for path in ASSETS.glob("*.svg")),
         (str(font), "assets/soundfonts"),
+        *((str(path),"assets/soundfonts") for path in font.parent.glob("*.txt")),
+        (str(ROOT / "LICENSE"), "licenses/KeyFall"),
         *((str(path), "assets/uv") for path in uv),
     ],
     hiddenimports=[],
@@ -60,6 +63,7 @@ exe = EXE(
     upx=True,
     console=False,
     icon=str(ASSETS / "icon.ico"),
+    version=str(ROOT / "tools" / "version_info.txt"),
 )
 coll = COLLECT(
     exe,

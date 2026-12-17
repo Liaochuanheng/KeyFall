@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from collections import OrderedDict
+from threading import RLock
 
 import numpy as np
 
@@ -145,6 +146,8 @@ class Sampler:
         self._preset = font.preset(bank, preset)
         self._cache: OrderedDict[tuple[int, int, int, int], np.ndarray] = OrderedDict()
         self._cache_size = cache_size
+        self._lock = RLock()
+        self._waves = OrderedDict()
 
     @property
     def preset_name(self) -> str:
@@ -159,10 +162,11 @@ class Sampler:
         """返回 ``(采样数, 2)`` 的立体声，长度已含释音尾巴。"""
         velocity = min(max(int(velocity), 1), 127)
         key = (pitch, velocity, int(round(duration * sample_rate)), sample_rate)
-        cached = self._cache.get(key)
-        if cached is not None:
-            self._cache.move_to_end(key)
-            return cached
+        with self._lock:
+            cached = self._cache.get(key)
+            if cached is not None:
+                self._cache.move_to_end(key)
+                return cached
 
         zones = self._preset.zones_for(pitch, velocity)
         tail = max((zone.release for zone in zones), default=0.0)
@@ -171,18 +175,43 @@ class Sampler:
         for zone in zones:
             mix += self._render_zone(zone, pitch, velocity, duration, sample_rate, total)
 
-        self._cache[key] = mix
-        if len(self._cache) > self._cache_size:
-            self._cache.popitem(last=False)
+        with self._lock:
+            if total <= sample_rate * 4:
+                self._cache[key] = mix
+                if len(self._cache) > self._cache_size:
+                    self._cache.popitem(last=False)
         return mix
 
     def _render_zone(
         self, zone: Zone, pitch: int, velocity: int, duration: float, sample_rate: int, total: int
     ) -> np.ndarray:
+        # A rubato recording can give every note a unique length. Cache the
+        # resampled PCM before applying the note-specific release envelope.
+        key = (id(zone), pitch, sample_rate)
+        with self._lock:
+            wave = self._waves.get(key)
+            if wave is not None:
+                self._waves.move_to_end(key)
+        if wave is None or len(wave) < total:
+            wave = self._wave(zone, pitch, sample_rate, max(total, 2 * sample_rate))
+            with self._lock:
+                if len(wave) <= sample_rate * 6:
+                    self._waves[key] = wave
+                    if len(self._waves) > 192:
+                        self._waves.popitem(last=False)
+        audio = wave[:total] * _envelope(zone, pitch, duration, sample_rate, total)
+        audio *= (velocity / 127.0) ** _VELOCITY_CURVE * zone.attenuation
+        left, right = _pan_gains(zone)
+        output = np.empty((total, 2))
+        output[:, 0] = audio * left
+        output[:, 1] = audio * right
+        return output
+
+    def _wave(self, zone: Zone, pitch: int, sample_rate: int, total: int):
         header = zone.sample
         source = self._font.sample_audio(header).astype(np.float64) / 32768.0
         if source.size == 0:
-            return np.zeros((total, 2))
+            return np.zeros(total)
 
         cents = pitch * zone.scale_tuning - zone.root_key * 100.0 - zone.tune_cents
         increment = 2.0 ** (cents / 1200.0) * header.sample_rate / sample_rate
@@ -196,11 +225,4 @@ class Sampler:
         audio = _interpolate(source, positions, min(1.0, 1.0 / increment), loop)
         if zone.filter_cutoff < _NYQUIST_LIMIT and zone.filter_cutoff < sample_rate / 2:
             audio = _lowpass(audio, zone.filter_cutoff, sample_rate)
-        audio = audio * _envelope(zone, pitch, duration, sample_rate, total)
-        audio = audio * (velocity / 127.0) ** _VELOCITY_CURVE * zone.attenuation
-
-        left, right = _pan_gains(zone)
-        output = np.empty((total, 2))
-        output[:, 0] = audio * left
-        output[:, 1] = audio * right
-        return output
+        return audio

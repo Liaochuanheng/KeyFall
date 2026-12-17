@@ -1,19 +1,19 @@
 """把一段渲染好的立体声交给 Qt Multimedia 播放。
 
 只用 PySide6 自带的 QtMultimedia，所以 exe 里不需要额外的音频 DLL。
-位置以秒为单位，由 ``QAudioSink.processedUSecs()`` 给出，暂停与跳转都精确到采样。
+位置以秒为单位，根据声卡处理进度和启动后经过的时间计算。
 """
 
 from __future__ import annotations
 
 import numpy as np
-from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QObject, QTimer, Signal
+from PySide6.QtCore import QBuffer, QByteArray, QElapsedTimer, QIODevice, QObject, QTimer, Signal
 from PySide6.QtMultimedia import QAudioFormat, QAudioSink, QMediaDevices
 
 DEFAULT_RATE = 44100
 CHANNELS = 2
 _BYTES_PER_FRAME = CHANNELS * 2
-_POLL_MS = 30
+_POLL_MS = 16
 _END_EPSILON = 1e-3
 
 
@@ -31,6 +31,7 @@ class AudioPlayer(QObject):
         self._origin = 0.0
         self._duration = 0.0
         self._playing = False
+        self._clock = QElapsedTimer()
         self._timer = QTimer(self)
         self._timer.setInterval(_POLL_MS)
         self._timer.timeout.connect(self._poll)
@@ -51,7 +52,14 @@ class AudioPlayer(QObject):
     def position(self) -> float:
         if self._sink is None:
             return self._origin
-        return min(self._origin + self._sink.processedUSecs() / 1_000_000.0, self._duration)
+        # Some WASAPI devices count queued samples as already played. Cap
+        # their clock by elapsed wall time so the keyboard cannot lead them.
+        elapsed = self._clock.nsecsElapsed() / 1_000_000_000
+        processed = self._sink.processedUSecs() / 1_000_000.0
+        # Following a seek Qt can report Idle at EOF one buffer short.
+        if self._buffer.atEnd() and self._sink.bytesFree() >= self._sink.bufferSize():
+            processed = elapsed
+        return min(self._origin + min(processed, elapsed), self._duration)
 
     def load(self, audio: np.ndarray, sample_rate: int | None = None) -> None:
         self._teardown()
@@ -111,8 +119,10 @@ class AudioPlayer(QObject):
         audio_format.setSampleFormat(QAudioFormat.SampleFormat.Int16)
 
         self._sink = QAudioSink(device, audio_format, self)
+        self._sink.setBufferSize(int(self._rate * _BYTES_PER_FRAME * 0.04))
         self._buffer.seek(int(self._origin * self._rate) * _BYTES_PER_FRAME)
         self._sink.start(self._buffer)
+        self._clock.start()
         self._playing = True
         self._timer.start()
         self.stateChanged.emit(True)
@@ -126,8 +136,11 @@ class AudioPlayer(QObject):
         self._playing = False
 
     def _poll(self) -> None:
+        sink = self._sink
         current = self.position
         self.positionChanged.emit(current)
+        if sink is not self._sink:
+            return
         if current >= self._duration - _END_EPSILON:
             self._teardown()
             self._origin = 0.0

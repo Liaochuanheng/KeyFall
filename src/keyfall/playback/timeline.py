@@ -6,7 +6,10 @@
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from dataclasses import dataclass
+from math import isfinite
+from operator import itemgetter
 
 from keyfall.model.score import Score, Tempo
 
@@ -29,7 +32,7 @@ class Segment:
 
 class Timeline:
     def __init__(self, score: Score, speed: float = 1.0) -> None:
-        if speed <= 0:
+        if not isfinite(speed) or speed <= 0 or score.divisions <= 0:
             raise ValueError("播放速度必须为正")
         self._score = score
         self._speed = speed
@@ -41,7 +44,7 @@ class Timeline:
         return self._speed
 
     def set_speed(self, speed: float) -> None:
-        if speed <= 0:
+        if not isfinite(speed) or speed <= 0:
             raise ValueError("播放速度必须为正")
         self._speed = speed
 
@@ -63,28 +66,22 @@ class Timeline:
         previous_tick = tempos[0].tick
         previous_bpm = tempos[0].bpm
         for tempo in tempos:
+            if not isfinite(tempo.bpm) or tempo.bpm <= 0 or tempo.tick < 0:
+                raise ValueError("速度标记无效，请检查谱面 BPM")
             seconds += self._raw_seconds(previous_tick, tempo.tick, previous_bpm)
             points.append((tempo.tick, seconds, tempo.bpm))
             previous_tick, previous_bpm = tempo.tick, tempo.bpm
         return points
 
     def tick_to_seconds(self, tick: int) -> float:
-        point = self._points[0]
-        for candidate in self._points:
-            if candidate[0] > tick:
-                break
-            point = candidate
+        point = self._points[max(0, bisect_right(self._points, tick, key=itemgetter(0)) - 1)]
         start_tick, start_seconds, bpm = point
         raw = start_seconds + self._raw_seconds(start_tick, tick, bpm)
         return raw / self._speed
 
     def seconds_to_tick(self, seconds: float) -> int:
         raw = seconds * self._speed
-        point = self._points[0]
-        for candidate in self._points:
-            if candidate[1] > raw:
-                break
-            point = candidate
+        point = self._points[max(0, bisect_right(self._points, raw, key=itemgetter(1)) - 1)]
         start_tick, start_seconds, bpm = point
         return start_tick + round((raw - start_seconds) * bpm * self._score.divisions / 60.0)
 

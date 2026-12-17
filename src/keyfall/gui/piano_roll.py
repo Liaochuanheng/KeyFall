@@ -64,6 +64,7 @@ class PianoRoll(QAbstractScrollArea):
         super().__init__(parent)
         self._editor = editor
         self._selection: list[Note] = []
+        self.colors = dict(_HAND_COLORS)
         self._px_per_tick = DEFAULT_PX_PER_TICK
         self._snap = max(editor.score.divisions // 4, 1)
         self._drag: _Drag | None = None
@@ -82,11 +83,13 @@ class PianoRoll(QAbstractScrollArea):
 
     def set_editor(self, editor: Editor) -> None:
         self._editor = editor
+        self._px_per_tick = 120 / editor.score.divisions
         self._selection = []
         self._drag = None
         self._playhead = None
         self._snap = max(editor.score.divisions // 4, 1)
         self._update_scrollbars()
+        self.horizontalScrollBar().setValue(0)
         self.selectionChanged.emit()
         self.viewport().update()
 
@@ -183,7 +186,7 @@ class PianoRoll(QAbstractScrollArea):
             rect = self._note_rect(note)
             if not rect.intersects(visible):
                 continue
-            painter.fillRect(rect, _HAND_COLORS[note.hand])
+            painter.fillRect(rect, self.colors[note.hand])
             if note in self._selection:
                 painter.setPen(_SELECTED_PEN)
                 painter.drawRect(rect.adjusted(0, 0, -1, -1))
@@ -317,7 +320,7 @@ class PianoRoll(QAbstractScrollArea):
             return
         delta_tick = self._snap_to(int((point.x() - drag.origin.x()) / self._px_per_tick))
         if drag.mode == "move":
-            delta_pitch = -(point.y() - drag.origin.y()) // ROW_HEIGHT
+            delta_pitch = round((drag.origin.y() - point.y()) / ROW_HEIGHT)
             for note, state in drag.before:
                 pitch = state.pitch if state.pitch is None else state.pitch + delta_pitch
                 replace(state, start=max(state.start + delta_tick, 0), pitch=pitch).apply_to(note)
@@ -339,6 +342,7 @@ class PianoRoll(QAbstractScrollArea):
             after = [(note, NoteState.of(note)) for note, _ in drag.before]
             if any(old != new for (_, old), (_, new) in zip(drag.before, after, strict=True)):
                 self._editor.commit(Edit(before=drag.before, after=after))
+                self._update_scrollbars()
                 self.scoreChanged.emit()
         self.viewport().update()
 
@@ -394,10 +398,12 @@ class PianoRoll(QAbstractScrollArea):
 
     def undo(self) -> None:
         self._editor.undo()
+        self._select([])
         self._refresh()
 
     def redo(self) -> None:
         self._editor.redo()
+        self._select([])
         self._refresh()
 
     def _delete_selection(self) -> None:

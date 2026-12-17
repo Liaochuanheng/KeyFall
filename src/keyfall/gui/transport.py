@@ -23,8 +23,9 @@ from PySide6.QtWidgets import (
 from keyfall.audio.library import find_soundfont
 from keyfall.audio.sampler import Sampler
 from keyfall.audio.sf2 import SoundFont
-from keyfall.audio.synth import render_score
+from keyfall.audio.synth import Soundtrack, render_audio
 from keyfall.gui.piano_roll import PianoRoll
+from keyfall.gui.theme import icon
 from keyfall.model.score import Score
 from keyfall.playback.player import DEFAULT_RATE, AudioPlayer
 from keyfall.playback.timeline import Timeline
@@ -35,6 +36,35 @@ SAMPLE_RATE = DEFAULT_RATE
 
 def _clock(seconds: float) -> str:
     return f"{int(seconds // 60)}:{seconds % 60:04.1f}"
+
+
+class SeekSlider(QSlider):
+    """Jump on a click as well as a drag. Keep the thumb under the pointer."""
+
+    def _move(self, event):
+        fraction = (event.position().x() - 6) / max(self.width() - 12, 1)
+        self.setSliderPosition(round(max(0, min(1, fraction)) * self.maximum()))
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.setSliderDown(True)
+            self._move(event)
+            event.accept()
+        else:
+            super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if self.isSliderDown():
+            self._move(event)
+        else:
+            super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        if self.isSliderDown():
+            self._move(event)
+            self.setSliderDown(False)
+        else:
+            super().mouseReleaseEvent(event)
 
 
 class TransportBar(QWidget):
@@ -48,9 +78,15 @@ class TransportBar(QWidget):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        self.setObjectName("transport")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self._play = QPushButton("播放")
+        self._play.setObjectName("primary")
+        self._play.setIcon(icon("play", "#162846"))
         self._stop = QPushButton("停止")
-        self._slider = QSlider(Qt.Orientation.Horizontal)
+        self._stop.setIcon(icon("stop"))
+        self._stop.setToolTip("停止并回到开头")
+        self._slider = SeekSlider(Qt.Orientation.Horizontal)
         self._slider.setRange(0, 0)
         self._time = QLabel("0:00.0 / 0:00.0")
         self._status = QLabel("")
@@ -64,7 +100,10 @@ class TransportBar(QWidget):
         self._dragging = False
 
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(6, 4, 6, 4)
+        layout.setContentsMargins(14, 12, 14, 12)
+        layout.setSpacing(10)
+        self._time.setObjectName("time")
+        self._time.setMinimumWidth(104)
         layout.addWidget(self._play)
         layout.addWidget(self._stop)
         layout.addWidget(self._slider, 1)
@@ -83,6 +122,7 @@ class TransportBar(QWidget):
         self._mark_b.clicked.connect(self.markBRequested)
         self._slider.sliderPressed.connect(self._begin_drag)
         self._slider.sliderReleased.connect(self._end_drag)
+        self._slider.actionTriggered.connect(self._slider_action)
 
     @property
     def speed(self) -> float:
@@ -94,6 +134,7 @@ class TransportBar(QWidget):
 
     def set_playing(self, playing: bool) -> None:
         self._play.setText("暂停" if playing else "播放")
+        self._play.setIcon(icon("pause" if playing else "play", "#162846"))
 
     def set_audio_available(self, available: bool) -> None:
         self._play.setEnabled(available)
@@ -107,8 +148,10 @@ class TransportBar(QWidget):
         self._time.setText(f"{_clock(seconds)} / {_clock(total)}")
 
     def set_marks(self, a_seconds: float, b_seconds: float) -> None:
-        self._mark_a.setText(f"设 A {_clock(a_seconds)}")
-        self._mark_b.setText(f"设 B {_clock(b_seconds)}")
+        self._mark_a.setToolTip(f"设置起点 · {_clock(a_seconds)}")
+        self._mark_b.setToolTip(f"设置终点 · {_clock(b_seconds)}")
+        self._mark_a.setText(f"A {_clock(a_seconds)}" if a_seconds else "设 A")
+        self._mark_b.setText(f"B {_clock(b_seconds)}" if b_seconds else "设 B")
 
     def set_loop(self, enabled: bool) -> None:
         self._loop.blockSignals(True)
@@ -117,6 +160,10 @@ class TransportBar(QWidget):
 
     def set_status(self, text: str) -> None:
         self._status.setText(text)
+
+    def _slider_action(self, action):
+        if not self._dragging:
+            self.seekRequested.emit(self._slider.sliderPosition())
 
     def _begin_drag(self) -> None:
         self._dragging = True
@@ -133,7 +180,13 @@ class _RenderSignals(QObject):
 
 class _RenderJob(QRunnable):
     def __init__(
-        self, score: Score, speed: float, start_tick: int, end_tick: int, sampler: Sampler
+        self,
+        score: Score,
+        speed: float,
+        start_tick: int,
+        end_tick: int,
+        sampler: Sampler | None,
+        track: Soundtrack,
     ) -> None:
         super().__init__()
         self.signals = _RenderSignals()
@@ -141,16 +194,18 @@ class _RenderJob(QRunnable):
         self._speed = speed
         self._start = start_tick
         self._end = end_tick
+        self._track = track
         self._sampler = sampler
 
     def run(self) -> None:
         try:
             timeline = Timeline(self._score, self._speed)
-            audio = render_score(
+            audio = render_audio(
                 self._score,
                 timeline,
                 self._sampler,
                 SAMPLE_RATE,
+                self._track,
                 start_tick=self._start,
                 end_tick=self._end,
             )
@@ -180,6 +235,7 @@ class PlaybackController(QObject):
             path = find_soundfont()
             if path is not None:
                 self._sampler = Sampler(SoundFont(path))
+        self.track = Soundtrack()
         self.bar = TransportBar()
         self._speed = 1.0
         self._loop = False
@@ -211,7 +267,7 @@ class PlaybackController(QObject):
 
     @property
     def can_play(self) -> bool:
-        return self._sampler is not None and self._player.available
+        return (self._sampler is not None or self.track.mode == "source") and self._player.available
 
     @property
     def hint(self) -> str:
@@ -241,9 +297,20 @@ class PlaybackController(QObject):
     def speed(self) -> float:
         return self._speed
 
+    @property
+    def playing(self):
+        return self._player.is_playing
+
+    def set_track(self, track: Soundtrack):
+        self.track = track
+        self.bar.set_audio_available(self.can_play)
+        self._invalidate()
+        self._update_bar()
+
     def reset(self) -> None:
         """换了乐谱：停掉播放，回到开头，A–B 标记清空。"""
         self._ready = False
+        self._stale = self._busy
         self._wants_play = False
         self._loop = False
         self._mark_a = 0
@@ -265,7 +332,7 @@ class PlaybackController(QObject):
             self.statusChanged.emit(self.hint)
             return
         if self._tick >= self._roll.editor.score.end_tick:
-            self._tick = self._segment()[0]
+            self.seek(self._segment()[0])
         if self._ready:
             self._player.play()
         else:
@@ -289,7 +356,7 @@ class PlaybackController(QObject):
         if self._loop and not start <= tick < end:
             tick = start
         self._tick = tick
-        self._roll.set_playhead(tick)
+        self._roll.set_playhead(tick, follow=True)
         if self._ready:
             self._player.seek(self._audio_seconds(tick))
         self._update_bar()
@@ -339,6 +406,7 @@ class PlaybackController(QObject):
     def _refresh(self) -> None:
         end = self._roll.editor.score.end_tick
         self._timeline = Timeline(self._roll.editor.score, self._speed)
+        self._tick = min(self._tick, end)
         self._mark_a = min(self._mark_a, end)
         self._mark_b = min(self._mark_b, end)
         self.bar.set_range(end)
@@ -355,6 +423,7 @@ class PlaybackController(QObject):
 
     def _invalidate(self) -> None:
         self._ready = False
+        self._stale = self._busy
         if self._player.is_playing:
             self._player.pause()
             self._wants_play = True
@@ -362,7 +431,7 @@ class PlaybackController(QObject):
             self._request_render()
 
     def _request_render(self) -> None:
-        if self._sampler is None:
+        if self._sampler is None and self.track.mode != "source":
             return
         if self._busy:
             self._stale = True
@@ -371,7 +440,12 @@ class PlaybackController(QObject):
         self._busy = True
         self.bar.set_status("合成中…")
         job = _RenderJob(
-            copy.deepcopy(self._roll.editor.score), self._speed, start, end, self._sampler
+            copy.deepcopy(self._roll.editor.score),
+            self._speed,
+            start,
+            end,
+            self._sampler,
+            self.track,
         )
         job.signals.done.connect(self._on_rendered)
         job.signals.failed.connect(self._on_failed)
@@ -381,7 +455,10 @@ class PlaybackController(QObject):
         self._busy = False
         if self._stale:
             self._stale = False
-            self._request_render()
+            if self._wants_play:
+                self._request_render()
+            else:
+                self.bar.set_status("")
             return
         self._timeline = Timeline(self._roll.editor.score, self._speed)
         self._base = self._timeline.tick_to_seconds(self._segment()[0])
@@ -398,8 +475,10 @@ class PlaybackController(QObject):
             self._player.play()
 
     def _on_failed(self, message: str) -> None:
+        if self._stale:
+            self._on_rendered(None)
+            return
         self._busy = False
-        self._stale = False
         self._wants_play = False
         self.bar.set_status("合成失败")
         self.statusChanged.emit(f"合成失败：{message}")

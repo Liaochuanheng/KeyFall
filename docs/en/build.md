@@ -81,7 +81,7 @@ weights are downloaded again.
 
 ## Verifying the build
 
-Double-click `dist/keyfall/keyfall.exe`. The window title should read `KeyFall` and the roll shows
+Double-click `dist/keyfall/keyfall.exe`. The window title should read `KeyFall` and the preview shows
 the built-in demo score. Then try, in order: open `examples/ode-to-joy.musicxml`, play it, export an
 MP4. The first recognition run downloads the model weights and takes a while.
 

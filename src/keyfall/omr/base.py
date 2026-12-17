@@ -22,6 +22,7 @@ class OmrCancelled(OmrError):
 class Recognition:
     score: Score
     image: Path
+    pages: tuple[Path, ...] = ()
 
 
 class OmrEngine(Protocol):

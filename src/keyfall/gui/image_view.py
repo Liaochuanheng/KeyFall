@@ -39,6 +39,7 @@ class ScoreImageView(QAbstractScrollArea):
         self.setMinimumWidth(240)
         self._pixmap = QPixmap()
         self._notes: list[Note] = []
+        self.colors = dict(_HAND_COLORS)
         self._selected: list[Note] = []
         self._suspects: list[Note] = []
         self._zoom = 1.0
@@ -54,6 +55,13 @@ class ScoreImageView(QAbstractScrollArea):
             self._fit()
         self._update_scrollbars()
         self.viewport().update()
+
+    def fit_image(self):
+        self._fit_pending = not self._pixmap.isNull()
+        if self._fit_pending:
+            self._fit()
+            self._update_scrollbars()
+            self.viewport().update()
 
     def set_notes(self, notes: Iterable[Note]) -> None:
         self._notes = [note for note in notes if note.imgpos is not None]
@@ -116,7 +124,7 @@ class ScoreImageView(QAbstractScrollArea):
             centre = self._to_viewport(note.imgpos)
             if not view.contains(centre):
                 continue
-            color = QColor(_HAND_COLORS[note.hand])
+            color = QColor(self.colors[note.hand])
             color.setAlpha(110)
             painter.setBrush(color)
             painter.drawEllipse(centre, _DOT_RADIUS, _DOT_RADIUS)

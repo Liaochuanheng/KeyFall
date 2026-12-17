@@ -34,6 +34,7 @@ class Note:
     source: NoteSource = NoteSource.MANUAL
     imgpos: tuple[float, float] | None = None
     uid: int = -1
+    page: int = 0
 
     @property
     def end(self) -> int:
@@ -81,6 +82,9 @@ class Score:
     tempos: list[Tempo] = field(default_factory=list)
     title: str = ""
     composer: str = ""
+    pickup: int = 0
+    bar_end: int = 0
+    repairs: list[int] = field(default_factory=list)
     _next_uid: int = field(default=1, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
@@ -115,7 +119,7 @@ class Score:
 
     @property
     def end_tick(self) -> int:
-        return max((note.end for note in self.notes), default=0)
+        return max(self.bar_end, max((note.end for note in self.notes), default=0))
 
     def time_signature_at(self, tick: int) -> TimeSignature:
         current = TimeSignature(0, 4, 4)
@@ -144,6 +148,12 @@ class Score:
         while tick < end:
             signature = self.time_signature_at(tick)
             following = tick + self.measure_length(signature)
+            if tick == 0 and 0 < self.pickup < following:
+                following = self.pickup
+            for change in self.time_signatures:
+                if tick < change.tick < following:
+                    following = change.tick
+                    break
             result.append(
                 Measure(number, tick, following, signature.numerator, signature.denominator)
             )

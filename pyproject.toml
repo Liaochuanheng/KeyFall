@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "keyfall"
-version = "0.1.0"
+version = "1.0.0"
 description = "Turn sheet music images into Synthesia-style falling-note videos."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -12,7 +12,7 @@ license = "Apache-2.0"
 license-files = ["LICENSE"]
 keywords = ["piano", "sheet-music", "omr", "synthesia", "midi", "musicxml"]
 classifiers = [
-    "Development Status :: 2 - Pre-Alpha",
+    "Development Status :: 5 - Production/Stable",
     "Environment :: Win32 (MS Windows)",
     "Intended Audience :: End Users/Desktop",
     "Programming Language :: Python :: 3.12",

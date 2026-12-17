@@ -77,7 +77,7 @@ uv 的缓存被清掉或版本变了之后，homr 的运行环境会重建，模
 
 ## 验证
 
-双击 `dist/keyfall/keyfall.exe`，窗口标题应为 `KeyFall`，卷帘里是内置演示谱。
+双击 `dist/keyfall/keyfall.exe`，窗口标题应为 `KeyFall`，预览页显示内置演示谱。原曲音轨和视频导出均需 FFmpeg。
 再依次试：打开 `examples/ode-to-joy.musicxml`、播放、导出 MP4。
 识别谱图第一次跑要下载模型，等的时间会长一些。
 
